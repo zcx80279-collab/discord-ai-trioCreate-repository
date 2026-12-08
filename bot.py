@@ -39,6 +39,7 @@ gemini_client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 # 최근 대화 내역 저장 (최대 20개 메시지 유지)
 conversation_history: deque[dict[str, str]] = deque(maxlen=20)
 channel_lock = asyncio.Lock()
+active_channels: set[int] = set()
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -178,6 +179,10 @@ async def on_message(message: discord.Message):
     if AI_CHANNEL_ID and message.channel.id != AI_CHANNEL_ID:
         return
 
+    # /대화시작 이 켜진 채널이 아니면 무시
+    if message.channel.id not in active_channels:
+        return
+
     # 슬래시 커맨드 외 일반 메시지만 처리
     content = message.content.strip()
     if not content:
@@ -206,6 +211,18 @@ async def on_message(message: discord.Message):
                     await message.channel.send(f"⚠️ Gemini 응답 오류: `{e}`")
 
 
+@bot.tree.command(name="대화시작", description="이 채널에서 ChatGPT와 Gemini와의 대화를 시작합니다.")
+async def start_chat(interaction: discord.Interaction):
+    active_channels.add(interaction.channel_id)
+    await interaction.response.send_message("🟢 **대화를 시작합니다!** 이제 채팅을 치면 ChatGPT와 Gemini가 대답합니다.")
+
+
+@bot.tree.command(name="대화종료", description="이 채널에서 ChatGPT와 Gemini와의 대화를 종료합니다.")
+async def stop_chat(interaction: discord.Interaction):
+    active_channels.discard(interaction.channel_id)
+    await interaction.response.send_message("🔴 **대화를 종료했습니다.** 다시 부르려면 `/대화시작` 을 입력해 주세요.")
+
+
 @bot.tree.command(name="초기화", description="지금까지의 대화 기억을 초기화합니다.")
 async def reset_history(interaction: discord.Interaction):
     conversation_history.clear()
@@ -213,32 +230,4 @@ async def reset_history(interaction: discord.Interaction):
 
 
 @bot.tree.command(name="토론", description="GPT와 Gemini가 주어진 주제로 3턴 동안 서로 토론합니다.")
-@app_commands.describe(주제="두 AI가 토론할 주제를 입력하세요")
-async def debate(interaction: discord.Interaction, 주제: str):
-    if AI_CHANNEL_ID and interaction.channel_id != AI_CHANNEL_ID:
-        await interaction.response.send_message(
-            "이 명령어는 지정된 AI 대화 채널에서만 사용할 수 있습니다.", ephemeral=True
-        )
-        return
-
-    await interaction.response.send_message(f"🔥 **토론 시작!** 주제: *{주제}*")
-    conversation_history.append({"speaker": interaction.user.display_name, "content": f"토론 주제: {주제}"})
-    webhook = await get_or_create_webhook(interaction.channel)
-
-    async with channel_lock:
-        for _ in range(3):
-            gpt_reply = await ask_gpt()
-            conversation_history.append({"speaker": "ChatGPT", "content": gpt_reply})
-            await send_as_persona(webhook, "gpt", gpt_reply)
-            await asyncio.sleep(1)
-
-            gemini_reply = await ask_gemini()
-            conversation_history.append({"speaker": "Gemini", "content": gemini_reply})
-            await send_as_persona(webhook, "gemini", gemini_reply)
-            await asyncio.sleep(1)
-
-
-if __name__ == "__main__":
-    if not DISCORD_TOKEN:
-        raise RuntimeError("DISCORD_TOKEN 환경 변수가 설정되지 않았습니다.")
-    bot.run(DISCORD_TOKEN)
+@app_commands.describe(주제="두 AI가 토론
