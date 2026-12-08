@@ -20,7 +20,7 @@ AI_CHANNEL_ID = int(os.getenv("AI_CHANNEL_ID", "0"))
 
 # 모델 설정 (가성비 및 속도 최적화)
 GPT_MODEL = "gpt-4o-mini"
-GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 # 웹훅 페르소나 설정
 GPT_PROFILE = {
