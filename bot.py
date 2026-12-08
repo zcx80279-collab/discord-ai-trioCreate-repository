@@ -230,4 +230,32 @@ async def reset_history(interaction: discord.Interaction):
 
 
 @bot.tree.command(name="토론", description="GPT와 Gemini가 주어진 주제로 3턴 동안 서로 토론합니다.")
-@app_commands.describe(주제="두 AI가 토론
+@app_commands.describe(주제="두 AI가 토론할 주제를 입력하세요")
+async def debate(interaction: discord.Interaction, 주제: str):
+    if AI_CHANNEL_ID and interaction.channel_id != AI_CHANNEL_ID:
+        await interaction.response.send_message(
+            "이 명령어는 지정된 AI 대화 채널에서만 사용할 수 있습니다.", ephemeral=True
+        )
+        return
+
+    await interaction.response.send_message(f"🔥 **토론 시작!** 주제: *{주제}*")
+    conversation_history.append({"speaker": interaction.user.display_name, "content": f"토론 주제: {주제}"})
+    webhook = await get_or_create_webhook(interaction.channel)
+
+    async with channel_lock:
+        for _ in range(3):
+            gpt_reply = await ask_gpt()
+            conversation_history.append({"speaker": "ChatGPT", "content": gpt_reply})
+            await send_as_persona(webhook, "gpt", gpt_reply)
+            await asyncio.sleep(1)
+
+            gemini_reply = await ask_gemini()
+            conversation_history.append({"speaker": "Gemini", "content": gemini_reply})
+            await send_as_persona(webhook, "gemini", gemini_reply)
+            await asyncio.sleep(1)
+
+
+if __name__ == "__main__":
+    if not DISCORD_TOKEN:
+        raise RuntimeError("DISCORD_TOKEN 환경 변수가 설정되지 않았습니다.")
+    bot.run(DISCORD_TOKEN)
