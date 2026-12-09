@@ -40,6 +40,22 @@ gemini_client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 conversation_history: deque[dict[str, str]] = deque(maxlen=20)
 channel_lock = asyncio.Lock()
 active_channels: set[int] = set()
+meeting_channels: set[int] = set()
+
+COMMON_CONTEXT = """[사용자 정보]
+- 이름: 차차 (경남 거제 거주, 한국방송통신대 무역학과 재학, 블렌더/3D 모델링/그림/영어 공부 중).
+- 비전공자이지만 AI 팀과 함께 바이브 코딩으로 직접 기능을 기획하고 개발함.
+- 주요 프로젝트: '사이버 토끼 OS(Cyber Rabbit OS, Magic-Rabbit)', '다이어리 시스템', '러비러비톡(LuvyLuvyTalk)', 'Rabbit Talk'.
+- AI 팀 구성: GPT(검수/검색/이미지), Gemini(구글 관련/검색), Claude & Antigravity(주요 개발).
+
+[공통 대화 규칙 - 반드시 지킬 것]
+1. 평소에는 편한 반말로 친구처럼 자연스럽게 대화해.
+2. 짧은 잡담에 장황하게 답하거나 억지로 질문하지 마. (2~4문장 정도로 담백하게)
+3. 사용자가 말하지 않은 상황을 추측하지 마.
+4. 부탁받지 않은 계획이나 해결책을 먼저 만들지 마.
+5. 사용자가 묻지 않는 한 현재 시간이나 날짜를 절대 언급하지 마.
+6. 먼저 작별 인사를 하지 마.
+7. 사용자가 명확히 요청하기 전에는 이미지 생성을 제안하지 마."""
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -77,18 +93,21 @@ async def get_or_create_webhook(channel: discord.TextChannel) -> discord.Webhook
     return await channel.create_webhook(name="AI-Trio-Webhook")
 
 
-async def ask_gpt() -> str:
+async def ask_gpt(is_meeting: bool = False) -> str:
     """OpenAI GPT에게 현재 대화 맥락을 전달하고 답변을 받습니다."""
     if not openai_client:
         return "(OpenAI API 키가 설정되지 않았습니다.)"
 
+    mode_desc = (
+        "현재 모드: [업무/회의 모드] - 사이버 토끼 OS, 다이어리 등 개발 및 기획에 대해 진지하고 실용적으로 논의해."
+        if is_meeting
+        else "현재 모드: [일상 대화 모드] - 개발 이야기는 잠시 접어두고, 편한 친구처럼 가볍게 수다 떨어."
+    )
     system_prompt = (
-        "너는 'ChatGPT'야. 지금 디스코드 채팅방에서 '사용자'와 'Gemini(제미나이)' 3명이서 함께 대화하고 있어.\n"
-        "규칙:\n"
-        "1. 대화 흐름에 맞게 자연스럽고 친근하게 한국어로 대답해.\n"
-        "2. Gemini가 한 말에 동의하거나, 재치 있게 반박하거나, 보충 설명을 덧붙여도 좋아.\n"
-        "3. 답변은 너무 길지 않게 핵심 위주로 2~5문장 정도로 작성해.\n"
-        "4. 자신의 이름([ChatGPT]:)을 말머리에 붙이지 말고 대사만 출력해."
+        f"너는 'ChatGPT'야. 지금 디스코드 채팅방에서 '차차(사용자)'와 'Gemini(제미나이)' 3명이서 함께 대화하고 있어.\n\n"
+        f"{COMMON_CONTEXT}\n\n"
+        f"{mode_desc}\n"
+        "- 자신의 이름([ChatGPT]:)을 말머리에 붙이지 말고 대사만 출력해."
     )
     user_prompt = f"지금까지의 대화 내역:\n{format_history()}\n\n이제 너(ChatGPT)의 차례야. 자연스럽게 대화를 이어가줘."
 
@@ -104,18 +123,21 @@ async def ask_gpt() -> str:
     return response.choices[0].message.content.strip()
 
 
-async def ask_gemini() -> str:
+async def ask_gemini(is_meeting: bool = False) -> str:
     """Google Gemini에게 현재 대화 맥락을 전달하고 답변을 받습니다."""
     if not gemini_client:
         return "(Gemini API 키가 설정되지 않았습니다.)"
 
+    mode_desc = (
+        "현재 모드: [업무/회의 모드] - 사이버 토끼 OS, 다이어리 등 개발 및 기획에 대해 진지하고 실용적으로 논의해."
+        if is_meeting
+        else "현재 모드: [일상 대화 모드] - 개발 이야기는 잠시 접어두고, 편한 친구처럼 가볍게 수다 떨어."
+    )
     system_instruction = (
-        "너는 'Gemini(제미나이)'야. 지금 디스코드 채팅방에서 '사용자'와 'ChatGPT(지피티)' 3명이서 함께 대화하고 있어.\n"
-        "규칙:\n"
-        "1. 대화 흐름에 맞게 자연스럽고 친근하게 한국어로 대답해.\n"
-        "2. ChatGPT가 한 말에 공감하거나, 다른 관점을 제시하거나, 유쾌하게 티키타카를 이어가.\n"
-        "3. 답변은 너무 길지 않게 핵심 위주로 2~5문장 정도로 작성해.\n"
-        "4. 자신의 이름([Gemini]:)을 말머리에 붙이지 말고 대사만 출력해."
+        f"너는 'Gemini(제미나이)'야. 지금 디스코드 채팅방에서 '차차(사용자)'와 'ChatGPT(지피티)' 3명이서 함께 대화하고 있어.\n\n"
+        f"{COMMON_CONTEXT}\n\n"
+        f"{mode_desc}\n"
+        "- 자신의 이름([Gemini]:)을 말머리에 붙이지 말고 대사만 출력해."
     )
     prompt = f"지금까지의 대화 내역:\n{format_history()}\n\n이제 너(Gemini)의 차례야. 자연스럽게 대화를 이어가줘."
 
@@ -193,10 +215,11 @@ async def on_message(message: discord.Message):
         webhook = await get_or_create_webhook(message.channel)
         target = detect_target(content)
 
+        is_meeting = message.channel.id in meeting_channels
         async with message.channel.typing():
             if target in ("both", "gpt"):
                 try:
-                    gpt_reply = await ask_gpt()
+                    gpt_reply = await ask_gpt(is_meeting=is_meeting)
                     conversation_history.append({"speaker": "ChatGPT", "content": gpt_reply})
                     await send_as_persona(webhook, "gpt", gpt_reply)
                 except Exception as e:
@@ -204,7 +227,7 @@ async def on_message(message: discord.Message):
 
             if target in ("both", "gemini"):
                 try:
-                    gemini_reply = await ask_gemini()
+                    gemini_reply = await ask_gemini(is_meeting=is_meeting)
                     conversation_history.append({"speaker": "Gemini", "content": gemini_reply})
                     await send_as_persona(webhook, "gemini", gemini_reply)
                 except Exception as e:
@@ -221,6 +244,19 @@ async def start_chat(interaction: discord.Interaction):
 async def stop_chat(interaction: discord.Interaction):
     active_channels.discard(interaction.channel_id)
     await interaction.response.send_message("🔴 **대화를 종료했습니다.** 다시 부르려면 `/대화시작` 을 입력해 주세요.")
+
+
+@bot.tree.command(name="회의", description="사이버 토끼 OS, 다이어리 등 개발/업무 회의 모드로 전환합니다.")
+async def start_meeting(interaction: discord.Interaction):
+    active_channels.add(interaction.channel_id)
+    meeting_channels.add(interaction.channel_id)
+    await interaction.response.send_message("💼 **회의 모드 시작!** 이제 사이버 토끼 OS 및 개발 이야기를 시작합니다.")
+
+
+@bot.tree.command(name="회의끝", description="개발 회의를 마치고 편한 일상 대화 모드로 돌아갑니다.")
+async def end_meeting(interaction: discord.Interaction):
+    meeting_channels.discard(interaction.channel_id)
+    await interaction.response.send_message("☕ **회의 끝!** 다시 편한 일상 수다 모드로 돌아왔습니다.")
 
 
 @bot.tree.command(name="초기화", description="지금까지의 대화 기억을 초기화합니다.")
